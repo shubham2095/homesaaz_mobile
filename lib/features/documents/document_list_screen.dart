@@ -141,10 +141,9 @@ class _DocumentListScreenState extends ConsumerState<DocumentListScreen>
   }
 
   List<HsTableColumn> _tableColumns(List<String> keys) => [
-        for (final k in keys)
-          if (k != 'DocKey')
-            HsTableColumn(prettifyDocLabel(k),
-                width: docColumnWidth(k), alignEnd: isDocAmountColumn(k)),
+        for (final k in docTableColumns(keys))
+          HsTableColumn(prettifyDocLabel(k),
+              width: docColumnWidth(k), alignEnd: isDocAmountColumn(k)),
         const HsTableColumn('Action', width: 80),
       ];
 
@@ -271,14 +270,13 @@ class _DocumentListScreenState extends ConsumerState<DocumentListScreen>
         ),
       ),
       cells: [
-        for (final k in keys)
-          if (k != 'DocKey')
-            Text(formatDocCell(k, m[k]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: k == 'PartyName'
-                    ? const TextStyle(fontWeight: FontWeight.w600, color: Hs.ink)
-                    : null),
+        for (final k in docTableColumns(keys))
+          Text(formatDocCell(k, m[k]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: k == 'PartyName'
+                  ? const TextStyle(fontWeight: FontWeight.w600, color: Hs.ink)
+                  : null),
         apiKey.isEmpty
             ? const Text('-')
             : Align(

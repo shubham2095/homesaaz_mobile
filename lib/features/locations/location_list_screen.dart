@@ -21,8 +21,10 @@ const _columns = <HsTableColumn>[
   HsTableColumn('Location Name', width: 170),
   HsTableColumn('Address', width: 220),
   HsTableColumn('GST Number', width: 130),
+  HsTableColumn('Sales Database', width: 170),
   HsTableColumn('Color', width: 60),
-  HsTableColumn('Actions', width: 90),
+  // Two 40px icon buttons plus the cell's 16px padding: 90 overflowed by 6px.
+  HsTableColumn('Actions', width: 112),
 ];
 
 class LocationListScreen extends ConsumerStatefulWidget {
@@ -102,16 +104,18 @@ class _LocationListScreenState extends ConsumerState<LocationListScreen>
       ),
       body: Column(
         children: [
-          HsTableHeader(
-            columns: _columns,
-            group: _hScroll,
-            leadingWidth: 56,
-            leadingLabel: 'S.No',
-          ),
           Expanded(
             child: PagedListView<LocationRow>(
               key: ValueKey(_reload),
               searchHint: 'Search by location name or code…',
+              // Search on top, then the table header, then the rows (the
+              // web's order).
+              header: HsTableHeader(
+                columns: _columns,
+                group: _hScroll,
+                leadingWidth: 56,
+                leadingLabel: 'S.No',
+              ),
               // Bottom clearance for the "Add Location" FAB — a runtime
               // check on-device caught it otherwise covering the last rows.
               padding: const EdgeInsets.only(bottom: 88),
@@ -142,6 +146,7 @@ class _LocationListScreenState extends ConsumerState<LocationListScreen>
                     ),
                     Text(orDash(l.address)),
                     Text(orDash(l.gst)),
+                    Text(orDash(l.databaseName)),
                     Container(
                       width: 22,
                       height: 22,
