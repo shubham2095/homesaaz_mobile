@@ -19,6 +19,8 @@ import '../../widgets/hs_app_bar.dart';
 import '../../widgets/hs_drawer.dart';
 import '../../widgets/hs_widgets.dart';
 import '../../widgets/states.dart';
+import '../access/access_provider.dart';
+import 'pdf_location.dart';
 
 /// Web `bg-info` (Bootstrap) — not in [Hs] because it's used only for this
 /// screen's "Branch-wise Stock Distribution" card header.
@@ -199,19 +201,44 @@ class _ItemStockScreenState extends ConsumerState<ItemStockScreen> {
     });
   }
 
+  /// The locations the user may file the PDF under (the web's popup list).
+  /// Empty when they can't be loaded — the PDF is then still downloaded, and
+  /// the server names it itself, so a failure here never blocks the report.
+  Future<List<PdfLocation>> _pdfLocations() async {
+    try {
+      final raw = await ref.read(apiClientProvider).getData('/locations/all');
+      final access = await ref.read(userAccessProvider.future);
+      return pdfLocationOptions(raw, access);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> _downloadPdf() async {
     final code = _code;
     if (code == null || _downloading) return;
     setState(() => _downloading = true);
     try {
+      // Like the web: ask for a location first; its name is the file's name.
+      PdfLocation? location;
+      final options = await _pdfLocations();
+      if (options.isNotEmpty) {
+        if (!mounted) return;
+        location = await showPdfLocationDialog(context, options);
+        if (location == null) return; // cancelled
+      }
+
       final bytes = await ref.read(apiClientProvider).getBytes(
         '/itemstock/download-pdf',
-        query: {'itemCode': code},
+        query: {'itemCode': code, 'locationId': ?location?.id},
       );
       final dir = await getTemporaryDirectory();
       final date = DateTime.now().toIso8601String().split('T').first;
       final safe = code.replaceAll(RegExp(r'[^\w\-]'), '_');
-      final file = File('${dir.path}/ItemStockReport_${safe}_$date.pdf');
+      final fileName = location != null
+          ? pdfFileLabel(location.name)
+          : 'ItemStockReport_${safe}_$date';
+      final file = File('${dir.path}/$fileName.pdf');
       await file.writeAsBytes(bytes, flush: true);
       final res = await OpenFilex.open(file.path);
       if (res.type != ResultType.done && mounted) {
