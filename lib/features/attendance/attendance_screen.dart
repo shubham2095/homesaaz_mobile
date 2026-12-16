@@ -3,8 +3,11 @@
 // Mirrors web `attendance/list.blade.php`: "Today: dd-mm-yyyy" at the top,
 // a Location + Attendance(status) + Search filter panel with Apply
 // Filter/Reset, 4 summary cards (the one matching the applied status is
-// outlined), then the list. Loads immediately with no location required —
-// unlike Gate Entry's heavy stored procedure, this reads a plain table.
+// outlined), then the list.
+//
+// Like the web, the screen starts BLANK (and Reset blanks it again): nothing is
+// requested until the user asks — Apply Filter, a summary card, or typing in
+// the search box.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -62,8 +65,19 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
   int? _appliedLocationId;
   String _appliedToday = 'present';
 
+  /// False = the blank default view: nothing has been asked for yet.
+  bool _hasQuery = false;
+
+  /// Bumped to make the list load again, so Apply with unchanged filters
+  /// still re-reads (as on the web).
+  int _run = 0;
+
   final _hScroll = LinkedScrollControllerGroup();
   final _searchCtrl = TextEditingController();
+  // The search box lives in the list's header, and the list is rebuilt from
+  // scratch for each new query: the key moves the box (and its keyboard focus)
+  // into the new list instead of building a new, unfocused one.
+  final _searchKey = GlobalKey();
   String _search = '';
   Timer? _debounce;
   AttendanceSummary _summary = const AttendanceSummary();
@@ -75,21 +89,32 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
     super.dispose();
   }
 
+  /// Ask for data with the filters as they are on screen now. Call inside
+  /// [setState].
+  void _query() {
+    _appliedLocationId = _locationId;
+    _appliedToday = _today;
+    _hasQuery = true;
+    _run++;
+    resetFooter();
+  }
+
   void _onSearchChanged(String v) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 450), () {
       setState(() {
         _search = v.trim();
-        resetFooter();
+        // Emptying the box on the blank screen leaves it blank.
+        if (_search.isNotEmpty || _hasQuery) _query();
       });
     });
   }
 
   void _apply() {
+    _debounce?.cancel();
     setState(() {
-      _appliedLocationId = _locationId;
-      _appliedToday = _today;
-      resetFooter();
+      _search = _searchCtrl.text.trim();
+      _query();
     });
   }
 
@@ -102,6 +127,10 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
       _appliedLocationId = null;
       _appliedToday = 'present';
       _search = '';
+      // Back to the blank default view.
+      _hasQuery = false;
+      _run++;
+      _summary = const AttendanceSummary();
       resetFooter();
     });
   }
@@ -111,13 +140,19 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
   void _applyStatus(String status) {
     setState(() {
       _today = status;
-      _appliedToday = status;
-      resetFooter();
+      _search = _searchCtrl.text.trim();
+      _query();
     });
   }
 
   Future<PagedResponse<Map<String, dynamic>>> _fetch(
-      int page, String search) {
+      int page, String search) async {
+    if (!_hasQuery) {
+      return const PagedResponse(
+        items: [],
+        meta: PageMeta(page: 1, perPage: 20, total: 0, lastPage: 1),
+      );
+    }
     return ref.read(attendanceRepositoryProvider).list(
           page,
           _search,
@@ -141,7 +176,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
   @override
   Widget build(BuildContext context) {
     final locations = ref.watch(attendanceLocationsProvider);
-    final signature = '$_appliedLocationId|$_appliedToday';
+    final signature = '$_run|$_appliedLocationId|$_appliedToday';
 
     return Scaffold(
       drawer: const HsDrawer(),
@@ -154,7 +189,9 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
               searchable: false,
               padding: EdgeInsets.zero,
               separator: const SizedBox.shrink(),
-              emptyMessage: 'No attendance records found.',
+              emptyMessage: _hasQuery
+                  ? 'No attendance records found.'
+                  : 'Select a filter and click "Apply Filter" to view attendance.',
               fetchPage: _fetch,
               onPageLoaded: _onPageLoaded,
               header: Column(
@@ -175,6 +212,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                     child: TextField(
+                      key: _searchKey,
                       controller: _searchCtrl,
                       onChanged: _onSearchChanged,
                       textInputAction: TextInputAction.search,
@@ -300,24 +338,24 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
           Row(children: [
             Expanded(
               child: _card('Total Employees', _summary.total, Hs.blue,
-                  highlighted: _appliedToday == 'all'),
+                  highlighted: _hasQuery && _appliedToday == 'all'),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: _card('Present Today', _summary.presentToday, Hs.green,
-                  highlighted: _appliedToday == 'present'),
+                  highlighted: _hasQuery && _appliedToday == 'present'),
             ),
           ]),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(
               child: _card('Absent Today', _summary.absentToday, Hs.brandRed,
-                  highlighted: _appliedToday == 'absent'),
+                  highlighted: _hasQuery && _appliedToday == 'absent'),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: _card('Late', _summary.late, const Color(0xFFE0A62B),
-                  highlighted: _appliedToday == 'late'),
+                  highlighted: _hasQuery && _appliedToday == 'late'),
             ),
           ]),
         ],
